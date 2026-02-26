@@ -38,6 +38,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
 
   const result: Record<string, any> = { ...body };
   result.messages = [];
+  const inputItems = Array.isArray(body.input) ? body.input : [body.input];
 
   // Convert instructions to system message
   if (body.instructions) {
@@ -48,7 +49,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
   let currentAssistantMsg = null;
   let pendingToolResults = [];
 
-  for (const item of body.input) {
+  for (const item of inputItems) {
     // Determine item type - Droid CLI sends role-based items without 'type' field
     // Fallback: if no type but has role property, treat as message
     const itemType = item.type || (item.role ? "message" : null);
@@ -159,6 +160,8 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
  * Convert OpenAI Chat Completions to OpenAI Responses API format
  */
 export function openaiToOpenAIResponsesRequest(model, body, stream, credentials) {
+  const buildReasoningId = (index: number) => `rs_${index}`;
+
   const result: Record<string, any> = {
     model,
     input: [],
@@ -166,14 +169,36 @@ export function openaiToOpenAIResponsesRequest(model, body, stream, credentials)
     store: false,
   };
 
+  const isCodexModel = String(model || "")
+    .toLowerCase()
+    .includes("codex");
+
   // Extract system message as instructions
+  const systemInstructionChunks: string[] = [];
   let hasSystemMessage = false;
   const messages = body.messages || [];
 
   for (const msg of messages) {
-    if (msg.role === "system") {
-      // Use first system message as instructions
-      if (!hasSystemMessage) {
+    const isInstructionRole = msg.role === "system" || (isCodexModel && msg.role === "developer");
+    if (isInstructionRole) {
+      if (isCodexModel) {
+        if (typeof msg.content === "string") {
+          const text = msg.content.trim();
+          if (text) systemInstructionChunks.push(text);
+        } else if (Array.isArray(msg.content)) {
+          const text = msg.content
+            .map((c) => {
+              if (typeof c === "string") return c;
+              if (c?.type === "text" && typeof c.text === "string") return c.text;
+              if (typeof c?.text === "string") return c.text;
+              return "";
+            })
+            .filter(Boolean)
+            .join("\n")
+            .trim();
+          if (text) systemInstructionChunks.push(text);
+        }
+      } else if (!hasSystemMessage) {
         result.instructions = typeof msg.content === "string" ? msg.content : "";
         hasSystemMessage = true;
       }
@@ -206,7 +231,7 @@ export function openaiToOpenAIResponsesRequest(model, body, stream, credentials)
       if (msg.reasoning_content) {
         result.input.push({
           type: "reasoning",
-          id: `reasoning_${result.input.length}`,
+          id: buildReasoningId(result.input.length),
           summary: [{ type: "summary_text", text: msg.reasoning_content }],
         });
       }
@@ -217,7 +242,7 @@ export function openaiToOpenAIResponsesRequest(model, body, stream, credentials)
           if (block.type === "thinking" || block.type === "redacted_thinking") {
             result.input.push({
               type: "reasoning",
-              id: `reasoning_${result.input.length}`,
+              id: buildReasoningId(result.input.length),
               summary: [{ type: "summary_text", text: block.thinking || block.data || "..." }],
             });
           }
@@ -273,8 +298,9 @@ export function openaiToOpenAIResponsesRequest(model, body, stream, credentials)
     }
   }
 
-  // If no system message, leave instructions empty
-  if (!hasSystemMessage) {
+  if (isCodexModel) {
+    result.instructions = systemInstructionChunks.join("\n\n");
+  } else if (!hasSystemMessage) {
     result.instructions = "";
   }
 

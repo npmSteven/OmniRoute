@@ -8,13 +8,15 @@
  * @see https://nextjs.org/docs/app/building-your-application/optimizing/instrumentation
  */
 
-import crypto from "crypto";
-
 function ensureJwtSecret(): void {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === "") {
-    const generated = crypto.randomBytes(48).toString("base64");
+    const randomBytes = new Uint8Array(48);
+    globalThis.crypto.getRandomValues(randomBytes);
+    const generated = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+      ""
+    );
     process.env.JWT_SECRET = generated;
-    console.log("[STARTUP] JWT_SECRET auto-generated (random 64-char secret)");
+    console.log("[STARTUP] JWT_SECRET auto-generated (random 96-char secret)");
   }
 }
 

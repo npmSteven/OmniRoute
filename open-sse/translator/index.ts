@@ -48,7 +48,36 @@ function normalizeResponsesInputItem(item) {
   return item;
 }
 
-function normalizeOpenAIResponsesRequest(body) {
+function extractResponsesTextContent(content) {
+  if (typeof content === "string") return content;
+  if (!content || typeof content !== "object") return "";
+
+  if (typeof content.text === "string") return content.text;
+  return "";
+}
+
+function extractSystemInstructionText(item) {
+  if (!item || typeof item !== "object") return "";
+
+  const content = item.content;
+  if (typeof content === "string") return content.trim();
+
+  if (Array.isArray(content)) {
+    const text = content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        return extractResponsesTextContent(part);
+      })
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+    return text;
+  }
+
+  return extractResponsesTextContent(content).trim();
+}
+
+function normalizeOpenAIResponsesRequest(body, provider = null) {
   if (!body || typeof body !== "object") return body;
 
   const normalized = { ...body };
@@ -61,17 +90,37 @@ function normalizeOpenAIResponsesRequest(body) {
         content: [{ type: "input_text", text: normalized.input }],
       },
     ];
-    return normalized;
-  }
-
-  if (Array.isArray(normalized.input)) {
+  } else if (Array.isArray(normalized.input)) {
     normalized.input = normalized.input.map(normalizeResponsesInputItem);
+  } else if (normalized.input && typeof normalized.input === "object") {
+    normalized.input = [normalizeResponsesInputItem(normalized.input)];
+  } else {
     return normalized;
   }
 
-  if (normalized.input && typeof normalized.input === "object") {
-    normalized.input = [normalizeResponsesInputItem(normalized.input)];
-    return normalized;
+  // Codex rejects `system` role entries in `input`.
+  // Hoist their text into top-level `instructions` for Codex only.
+  if (String(provider || "").toLowerCase() === "codex") {
+    const systemInstructionChunks = [];
+    normalized.input = normalized.input.filter((item) => {
+      if (!item || typeof item !== "object") return true;
+      const role = String(item.role || "").toLowerCase();
+      if (role !== "system" && role !== "developer") return true;
+
+      const instructionText = extractSystemInstructionText(item);
+      if (instructionText) systemInstructionChunks.push(instructionText);
+      return false;
+    });
+
+    if (systemInstructionChunks.length > 0) {
+      const mergedSystemInstructions = systemInstructionChunks.join("\n\n").trim();
+      const existingInstructions =
+        typeof normalized.instructions === "string" ? normalized.instructions.trim() : "";
+
+      normalized.instructions = existingInstructions
+        ? `${existingInstructions}\n\n${mergedSystemInstructions}`
+        : mergedSystemInstructions;
+    }
   }
 
   return normalized;
@@ -180,7 +229,7 @@ export function translateRequest(
 
   // Normalize openai-responses input shape for providers that require list input.
   if (targetFormat === FORMATS.OPENAI_RESPONSES) {
-    result = normalizeOpenAIResponsesRequest(result);
+    result = normalizeOpenAIResponsesRequest(result, provider);
   }
 
   return result;

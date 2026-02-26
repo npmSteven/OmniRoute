@@ -54,6 +54,17 @@ export class CodexExecutor extends BaseExecutor {
     }
     delete body.reasoning_effort;
 
+    // Codex Responses API expects reasoning item IDs prefixed with `rs`.
+    // Normalize incoming IDs defensively for direct /responses callers.
+    if (Array.isArray(body.input)) {
+      body.input = body.input.map((item, index) => {
+        if (!item || item.type !== "reasoning") return item;
+        const id = typeof item.id === "string" ? item.id : "";
+        if (id.startsWith("rs")) return item;
+        return { ...item, id: `rs_${index}` };
+      });
+    }
+
     // Remove unsupported parameters for Codex API
     delete body.temperature;
     delete body.top_p;

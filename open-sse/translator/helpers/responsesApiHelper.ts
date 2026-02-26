@@ -8,6 +8,7 @@ export function convertResponsesApiFormat(body) {
 
   const result = { ...body };
   result.messages = [];
+  const inputItems = Array.isArray(body.input) ? body.input : [body.input];
 
   // Convert instructions to system message
   if (body.instructions) {
@@ -19,7 +20,7 @@ export function convertResponsesApiFormat(body) {
   let pendingToolCalls = [];
   let pendingToolResults = [];
 
-  for (const item of body.input) {
+  for (const item of inputItems) {
     // Determine item type - Droid CLI sends role-based items without 'type' field
     // Fallback: if no type but has role property, treat as message
     const itemType = item.type || (item.role ? "message" : null);

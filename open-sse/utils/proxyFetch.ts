@@ -171,8 +171,11 @@ async function patchedFetch(input: any, options: any = {}) {
   }
 }
 
+const patchedGlobalFetch = patchedFetch as typeof fetch;
+patchedGlobalFetch.preconnect = originalFetch.preconnect;
+
 if (!isCloud && !patchState.isPatched) {
-  globalThis.fetch = patchedFetch;
+  globalThis.fetch = patchedGlobalFetch;
   patchState.isPatched = true;
 }
 
@@ -191,4 +194,4 @@ export function isTlsFingerprintActive() {
   return isTlsFingerprintEnabled() && tlsClient.available;
 }
 
-export default isCloud ? originalFetch : patchedFetch;
+export default isCloud ? originalFetch : patchedGlobalFetch;
